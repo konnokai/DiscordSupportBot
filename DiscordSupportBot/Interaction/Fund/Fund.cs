@@ -1,4 +1,5 @@
 ﻿using Discord.Interactions;
+using DiscordSupportBot.DataBase.FundSeason;
 using DiscordSupportBot.Interaction.Fund.Service;
 using SkiaSharp;
 using System.Diagnostics;
@@ -8,6 +9,7 @@ namespace DiscordSupportBot.Interaction.Fund
 {
     public class Fund : TopLevelModule<FundService>
     {
+        const int MaxLeaderboardLines = 50;
         private static readonly HttpClient LeaderboardHttpClient = new();
 
         [RequireContext(ContextType.Guild)]
@@ -39,9 +41,32 @@ namespace DiscordSupportBot.Interaction.Fund
         }
 
         [RequireContext(ContextType.Guild)]
-        [SlashCommand("fund-leaderboard", "基金排行榜")]
-        public async Task FundLeaderBoardAsync([Summary("基金類型")] FundType fundType)
+        [SlashCommand("fund-leaderboard", "基金排行榜（可查歷史賽季）")]
+        public async Task FundLeaderBoardAsync(
+            [Summary("基金類型")] FundType fundType,
+            [Summary("賽季", "留空看目前賽季，例如 2026-11"), Autocomplete(typeof(FundSeasonAutocompleteHandler))] string season = null)
         {
+            if (!string.IsNullOrWhiteSpace(season))
+            {
+                season = season.Trim();
+                if (!FundService.IsValidSeasonKey(season))
+                {
+                    await Context.Interaction.SendErrorAsync("賽季格式錯誤，請用 yyyy-MM，例如 2026-11");
+                    return;
+                }
+
+                var history = FundSeasonStore.Default.GetSnapshot(Context.Guild.Id, (int)fundType, season);
+                if (history.Count == 0)
+                {
+                    await Context.Interaction.SendErrorAsync($"沒有 {season} {FundService.GetFundTypeName(fundType)}基金的賽季紀錄");
+                    return;
+                }
+
+                await Context.Interaction.SendConfirmAsync($"`{Context.Guild.Name}` {FundService.GetFundTypeName(fundType)}基金 {season} 賽季最終成績\n\n" +
+                    $"{string.Join('\n', history.Take(MaxLeaderboardLines).Select(x => $"{x.Rank}. <@{x.UserId}>: {x.Score}"))}{TruncatedSuffix(history.Count)}");
+                return;
+            }
+
             // 使用 ZSET 取得 top
             var top = await FundService.GetTopFundAsync(fundType, Context.Guild.Id);
 
@@ -52,8 +77,30 @@ namespace DiscordSupportBot.Interaction.Fund
             }
 
             await Context.Interaction.SendConfirmAsync($"`{Context.Guild.Name}` {FundService.GetFundTypeName(fundType)}基金排行榜\n\n" +
-                $"{string.Join('\n', top.Select((x, idx) => $"{idx + 1}. <@{x.UserId}>: {x.Score}"))}");
+                $"{string.Join('\n', top.Take(MaxLeaderboardLines).Select((x, idx) => $"{idx + 1}. <@{x.UserId}>: {x.Score}"))}{TruncatedSuffix(top.Count)}");
         }
+
+        [RequireContext(ContextType.Guild)]
+        [SlashCommand("fund-history", "查某人的基金歷屆成績")]
+        public async Task FundHistoryAsync([Summary("目標使用者")] IUser user, [Summary("基金類型")] FundType fundType)
+        {
+            const int maxSeasons = 24;
+            var fundName = FundService.GetFundTypeName(fundType);
+            // 多抓一筆才知道後面還有沒有
+            var history = FundSeasonStore.Default.GetUserHistory(Context.Guild.Id, user.Id, (int)fundType, maxSeasons + 1);
+            if (history.Count == 0)
+            {
+                await Context.Interaction.SendErrorAsync($"找不到 <@{user.Id}> 的{fundName}基金賽季紀錄");
+                return;
+            }
+
+            var suffix = history.Count > maxSeasons ? $"\n\n（只顯示最近 {maxSeasons} 季）" : string.Empty;
+            await Context.Interaction.SendConfirmAsync($"`{Context.Guild.Name}` <@{user.Id}> 的{fundName}基金歷屆成績\n\n" +
+                $"{string.Join('\n', history.Take(maxSeasons).Select(x => $"{x.SeasonKey}：#{x.Rank} — {x.Score}"))}{suffix}");
+        }
+
+        static string TruncatedSuffix(int count)
+            => count > MaxLeaderboardLines ? $"\n\n（只顯示前 {MaxLeaderboardLines} 名）" : string.Empty;
 
         [RequireContext(ContextType.Guild)]
         [SlashCommand("all-fund-leaderboard", "所有基金的前三名排行榜")]
