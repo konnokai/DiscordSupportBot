@@ -1,4 +1,5 @@
 ﻿using Discord.Interactions;
+using DiscordSupportBot.DataBase.FundSeason;
 using StackExchange.Redis;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -10,6 +11,9 @@ namespace DiscordSupportBot.Interaction.Fund.Service
         private const string AddOneCustomIdPrefix = "fund-add-one:";
         private const string AddOneCooldownKeyPrefix = "SupportBot:Fund:AddOneCooldown";
         private const string MessageStateCacheKeyPrefix = "SupportBot:Fund:MessageState";
+        private const string LeaderboardKeyPrefix = "SupportBot:Fund:Leaderboard";
+        private const string ArchiveKeyPrefix = "SupportBot:Fund:Archive";
+        internal const string LastResetSeasonKey = "SupportBot:Fund:LastResetSeason";
         private static readonly TimeSpan MessageStateCacheTtl = TimeSpan.FromMinutes(5);
 
         public enum FundType
@@ -689,22 +693,176 @@ namespace DiscordSupportBot.Interaction.Fund.Service
         // 取得排行榜 ZSET 的 key
         internal static string GetFundLeaderboardRedisKey(FundType fundType, ulong guildId)
         {
-            return $"SupportBot:Fund:Leaderboard:{fundType}:{guildId}";
+            return $"{LeaderboardKeyPrefix}:{fundType}:{guildId}";
         }
 
-        // 重置所有基金排行榜（刪除所有相關 ZSET key），並回傳曾觸發的 channel 清單
-        internal static async Task<(long DeletedCount, List<ulong> ChannelIds)> ResetAllLeaderboardsAsync()
+        // 賽季以排程到期時間為準，不看 Now；計時器提早幾毫秒觸發才不會算錯月
+        internal static string GetSeasonKey(DateTime dueAt)
+            => dueAt.AddMonths(-1).ToString("yyyy-MM");
+
+        internal static bool ShouldCatchUp(string lastResetSeason, DateTime now)
+            => !string.IsNullOrEmpty(lastResetSeason)
+                && string.CompareOrdinal(lastResetSeason, now.AddMonths(-1).ToString("yyyy-MM")) < 0;
+
+        // 計時器可能提早幾毫秒觸發；用 +6 小時判斷所屬月份，月初邊界才不會算錯
+        internal static DateTime GetScheduledDueAt(DateTime now)
         {
+            var boundary = now.AddHours(6);
+            return new DateTime(boundary.Year, boundary.Month, 1);
+        }
+
+        // 已保存的賽季跟封存內容是否完全相同（用來分辨「上次刪 key 失敗的重試」與「標錯賽季」）
+        internal static bool RankingsMatch(
+            IReadOnlyList<FundSeasonEntry> stored,
+            IReadOnlyList<(ulong UserId, long Score, int Rank)> archived)
+        {
+            if (stored.Count != archived.Count)
+                return false;
+
+            for (var index = 0; index < stored.Count; index++)
+            {
+                if (stored[index].UserId != archived[index].UserId
+                    || stored[index].Score != archived[index].Score
+                    || stored[index].Rank != archived[index].Rank)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        internal static bool IsValidSeasonKey(string value)
+            => !string.IsNullOrEmpty(value) && Regex.IsMatch(value, "^\\d{4}-(0[1-9]|1[0-2])$");
+
+        internal static string GetArchiveKey(string seasonKey, FundType fundType, ulong guildId)
+            => $"{ArchiveKeyPrefix}:{seasonKey}:{fundType}:{guildId}";
+
+        internal static bool TryParseLeaderboardKey(string key, out FundType fundType, out ulong guildId)
+        {
+            fundType = default;
+            guildId = default;
+
+            var parts = SplitKey(key, LeaderboardKeyPrefix);
+            return parts is { Length: 2 }
+                && TryParseFundType(parts[0], out fundType)
+                && ulong.TryParse(parts[1], out guildId);
+        }
+
+        internal static bool TryParseArchiveKey(string key, out string seasonKey, out FundType fundType, out ulong guildId)
+        {
+            seasonKey = null;
+            fundType = default;
+            guildId = default;
+
+            var parts = SplitKey(key, ArchiveKeyPrefix);
+            if (parts is not { Length: 3 }
+                || !IsValidSeasonKey(parts[0])
+                || !TryParseFundType(parts[1], out fundType)
+                || !ulong.TryParse(parts[2], out guildId))
+            {
+                return false;
+            }
+
+            seasonKey = parts[0];
+            return true;
+        }
+
+        static string[] SplitKey(string key, string prefix)
+        {
+            var head = prefix + ":";
+            return key.StartsWith(head, StringComparison.Ordinal) ? key[head.Length..].Split(':') : [];
+        }
+
+        // Enum.TryParse 會接受 "5" 和 "Lying,Dizzy"，一定要再比對名稱
+        static bool TryParseFundType(string value, out FundType fundType)
+            => Enum.TryParse(value, false, out fundType)
+                && Enum.IsDefined(fundType)
+                && string.Equals(Enum.GetName(fundType), value, StringComparison.Ordinal);
+
+        // 重置所有基金排行榜，回傳清掉的封存 key 數量與曾觸發的 channel 清單。
+        // 先把 live key 原子搬到封存 key，改名後的新入帳會進新的 live key，不會掉。
+        internal static async Task<(long DeletedCount, List<ulong> ChannelIds)> ResetAllLeaderboardsAsync(DateTime dueAt)
+        {
+            var seasonKey = GetSeasonKey(dueAt);
+
             var channelEntries = await RedisConnection.RedisDb.SetMembersAsync(NotifyChannelsKey);
             var channelIds = channelEntries
                 .Select(e => ulong.TryParse((string?)e, out var id) ? id : 0UL)
                 .Where(id => id != 0)
                 .ToList();
 
-            var keys = RedisConnection.RedisServer.Keys(database: 2, pattern: "SupportBot:Fund:Leaderboard:*").ToArray();
+            var liveKeys = RedisConnection.RedisServer.Keys(database: 2, pattern: $"{LeaderboardKeyPrefix}:*", pageSize: 1000).ToArray();
+            foreach (var liveKey in liveKeys)
+            {
+                if (!TryParseLeaderboardKey(liveKey.ToString(), out var fundType, out var guildId))
+                {
+                    Log.Warn($"基金排行榜 key 無法解析，保留不動: {liveKey}");
+                    continue;
+                }
+
+                var archiveKey = GetArchiveKey(seasonKey, fundType, guildId);
+                try
+                {
+                    if (!await RedisConnection.RedisDb.KeyRenameAsync(liveKey, archiveKey, When.NotExists))
+                        Log.Warn($"封存 key 已存在，跳過改名: {archiveKey}");
+                }
+                catch (RedisServerException ex)
+                {
+                    // 來源 key 已被另一個實例搬走；其他 Redis 錯誤也留紀錄，live key 下個月再處理
+                    Log.Warn($"基金排行榜改名封存失敗: {liveKey} -> {archiveKey}: {ex.Message}");
+                }
+            }
+
+            // 改名完成才記季別。之後 DB 就算失敗，下次補跑也不會把新資料誤標成這個賽季
+            await RedisConnection.RedisDb.StringSetAsync(LastResetSeasonKey, seasonKey);
+
             long deleted = 0;
-            if (keys.Length > 0)
-                deleted = await RedisConnection.RedisDb.KeyDeleteAsync(keys);
+            var archiveKeys = RedisConnection.RedisServer.Keys(database: 2, pattern: $"{ArchiveKeyPrefix}:*", pageSize: 1000).ToArray();
+            foreach (var archiveKey in archiveKeys)
+            {
+                if (!TryParseArchiveKey(archiveKey.ToString(), out var archiveSeason, out var fundType, out var guildId))
+                {
+                    Log.Warn($"基金封存 key 無法解析，保留不動: {archiveKey}");
+                    continue;
+                }
+
+                try
+                {
+                    var entries = await RedisConnection.RedisDb.SortedSetRangeByRankWithScoresAsync(archiveKey, 0, -1, Order.Descending);
+                    var rankings = new List<(ulong UserId, long Score, int Rank)>();
+                    foreach (var entry in entries)
+                    {
+                        if (ulong.TryParse((string?)entry.Element, out var userId))
+                            rankings.Add((userId, (long)entry.Score, rankings.Count + 1));
+                    }
+
+                    if (rankings.Count == 0)
+                    {
+                        // Redis 不會留空的 ZSET，這只可能是成員全部解析失敗或已被別的實例搬走
+                        Log.Warn($"封存 key 沒有可解析的成員，清掉: {archiveKey}");
+                    }
+                    else if (!FundSeasonStore.Default.SaveSnapshot(guildId, (int)fundType, archiveSeason, rankings))
+                    {
+                        // 已有資料：內容相同就是上次刪 key 失敗的重試，可以清；
+                        // 不同就代表季別標錯或混到別的資料，留著等人工處理
+                        var stored = FundSeasonStore.Default.GetSnapshot(guildId, (int)fundType, archiveSeason);
+                        if (!RankingsMatch(stored, rankings))
+                        {
+                            Log.Error($"封存內容與已保存的賽季不一致，保留待人工處理: {archiveKey}");
+                            continue;
+                        }
+                    }
+
+                    await RedisConnection.RedisDb.KeyDeleteAsync(archiveKey);
+                    deleted++;
+                }
+                catch (Exception ex)
+                {
+                    // 單一 key 失敗不能拖垮其他伺服器，封存留著下次再試
+                    Log.Error(ex, $"處理基金封存 key 失敗，保留: {archiveKey}");
+                }
+            }
 
             var messageStateKeys = RedisConnection.RedisServer.Keys(database: 2, pattern: $"{MessageStateCacheKeyPrefix}:*").ToArray();
             if (messageStateKeys.Length > 0)

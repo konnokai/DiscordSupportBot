@@ -238,6 +238,12 @@ namespace DiscordSupportBot
         private static async void TimerHandler5(object state)
         {
             if (IsDisconnect) return;
+
+            // 補跑會把到期時間放在 state；正常排程用現在時間推算，不讀共用欄位
+            var dueAt = state is DateTime catchUpDueAt
+                ? catchUpDueAt
+                : Interaction.Fund.Service.FundService.GetScheduledDueAt(DateTime.Now);
+
             if (Interlocked.CompareExchange(ref _isResettingFundLeaderboard, 1, 0) != 0)
             {
                 Log.Warn("基金排行榜重置仍在執行，略過重複觸發");
@@ -246,12 +252,20 @@ namespace DiscordSupportBot
 
             try
             {
-                // 重設下次觸發時間為再下一個月一號 00:00（精確對齊）
-                var nextMonth = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1).AddMonths(1);
-                timerResetFundLeaderboard.Change((long)Math.Round(nextMonth.Subtract(DateTime.Now).TotalMilliseconds), Timeout.Infinite);
+                // 先排下一次再做事，這次失敗也不會讓計時器停擺
+                ScheduleFundReset(dueAt.AddMonths(1));
 
-                var (deletedCount, channelIds) = await Interaction.Fund.Service.FundService.ResetAllLeaderboardsAsync();
-                Log.Info($"已重置所有基金排行榜，共刪除 {deletedCount} 個 key，通知 {channelIds.Count} 個頻道");
+                // 拿到鎖之後再確認一次，排程剛跑完或補跑重複觸發都不會重置兩次
+                var seasonKey = Interaction.Fund.Service.FundService.GetSeasonKey(dueAt);
+                var lastResetSeason = await GetLastResetSeasonAsync();
+                if (lastResetSeason != null && string.CompareOrdinal(lastResetSeason, seasonKey) >= 0)
+                {
+                    Log.Warn($"賽季 {seasonKey} 已處理過，跳過基金重置");
+                    return;
+                }
+
+                var (deletedCount, channelIds) = await Interaction.Fund.Service.FundService.ResetAllLeaderboardsAsync(dueAt);
+                Log.Info($"已重置所有基金排行榜，共處理 {deletedCount} 個封存 key，通知 {channelIds.Count} 個頻道");
 
                 var embed = new EmbedBuilder()
                     .WithColor(00, 229, 132)
@@ -278,6 +292,44 @@ namespace DiscordSupportBot
             finally
             {
                 Volatile.Write(ref _isResettingFundLeaderboard, 0);
+            }
+        }
+
+        static void ScheduleFundReset(DateTime at)
+        {
+            var delay = at - DateTime.Now;
+            if (delay < TimeSpan.FromSeconds(1))
+                delay = TimeSpan.FromSeconds(1);
+
+            timerResetFundLeaderboard.Change((long)Math.Round(delay.TotalMilliseconds), Timeout.Infinite);
+        }
+
+        // 排正常的下一次；跨月停機（例如 Docker 重啟）發現漏了就立刻補跑
+        static async Task ScheduleFundResetAfterReadyAsync()
+        {
+            var currentMonth = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1);
+            ScheduleFundReset(currentMonth.AddMonths(1));
+
+            var lastResetSeason = await GetLastResetSeasonAsync();
+            if (!Interaction.Fund.Service.FundService.ShouldCatchUp(lastResetSeason, DateTime.Now))
+                return;
+
+            Log.Info("發現漏掉的基金排行榜重置，立即補跑");
+            // 補跑自己帶到期時間，不動任何共用狀態
+            _ = Task.Run(() => TimerHandler5(currentMonth));
+        }
+
+        static async Task<string> GetLastResetSeasonAsync()
+        {
+            try
+            {
+                return await global::RedisConnection.RedisDb.StringGetAsync(Interaction.Fund.Service.FundService.LastResetSeasonKey);
+            }
+            catch (Exception ex)
+            {
+                // 讀不到就當作沒有漏，照正常排程走
+                Log.Error(ex, "FundReset-ReadLastResetSeason");
+                return null;
             }
         }
 
@@ -383,8 +435,8 @@ namespace DiscordSupportBot
                 timerAddBookMark.Change((long)(Math.Round(Convert.ToDateTime($"{DateTime.Now.AddDays(1):yyyy/MM/dd 00:00:00}").Subtract(DateTime.Now).TotalSeconds) + 3) * 1000, 24 * 60 * 60 * 1000);
                 timerUpdateGuildInfo.Change((long)Math.Round(Convert.ToDateTime($"{DateTime.Now.AddMinutes(1):yyyy/MM/dd HH:mm:00}").Subtract(DateTime.Now).TotalSeconds) * 1000, 5 * 60 * 1000);
 
-                var nextMonth = new DateTime(DateTime.Now.Year, DateTime.Now.Month, 1).AddMonths(1);
-                timerResetFundLeaderboard.Change((long)Math.Round(nextMonth.Subtract(DateTime.Now).TotalMilliseconds), Timeout.Infinite);
+                // 放這裡才不會被後面的 DownloadUsers／REST 失敗拖累；內部自己接住 Redis 錯誤
+                _ = ScheduleFundResetAfterReadyAsync();
 
                 #region 正常寫法 
                 //DateTime end = DateTime.Now.AddDays(1);

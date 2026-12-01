@@ -10,7 +10,7 @@
 | 分類 | 功能 | 主要指令 |
 |------|------|----------|
 | 🎲 抽獎 | 建立／開獎／重新抽取（可排除上次或累計得獎者）／刪除抽獎、顯示參與名單 | `/lottery create-lottery`、`start-lottery`、`reroll-lottery`、`delete-lottery`、`show-participant-list` |
-| 💰 基金 | 對成員加基金、單一／全部排行榜、每月自動重置 | `/add-fund`、`/fund-leaderboard`、`/all-fund-leaderboard`、訊息選單「對該訊息的作者添加基金」 |
+| 💰 基金 | 對成員加基金、單一／全部排行榜、每月自動重置並保存歷史賽季、個人歷屆成績 | `/add-fund`、`/fund-leaderboard`、`/all-fund-leaderboard`、`/fund-history`、訊息選單「對該訊息的作者添加基金」 |
 | 📊 統計 | 發言活躍度、表情使用排行、未使用表情排行與使用量 | `/message-activity`、`/emote-activity`、`/emote-unused`、`/emote-use-count` |
 | 🍔 隨機 | 食物轉盤 | `/food-wheel` |
 | 🔗 連結修正 | 自動將無法預覽的網址轉換為可嵌入版本 | `/link-fix set`、`/link-fix list`、`/link-fix apply-recommend-fix`、訊息選單「刪除機器人訊息」 |
@@ -21,7 +21,7 @@
 | 🎮 專屬 | 遊戲帳號 Id 註冊／查詢（特定伺服器） | `/id register`、`/id search`、`/id set-platform` |
 | 🧰 工具 | 延遲檢測、狀態、邀請連結、說明系統 | `/utility ping`、`/utility status`、`/utility invite`、`/help ...` |
 
-此外亦包含背景自動作業：自動更新 Bot 狀態、成員數／Nitro 數顯示頻道、定期儲存統計資料、每月重置基金排行榜等。
+此外亦包含背景自動作業：自動更新 Bot 狀態、成員數／Nitro 數顯示頻道、定期儲存統計資料、每月重置基金排行榜並保存賽季紀錄等。
 
 ## 🔐 需要的 Discord 特權 Intent
 
@@ -126,7 +126,7 @@ docker run -d --name discord-support-bot \
 ## 🗄️ 資料儲存
 
 - **Redis**：發言／表情即時計數、基金排行榜（SortedSet）、通知頻道集合等。
-- **SQLite**：伺服器設定（`GuildConfig`）、連結修正規則（`LinkFixConfig`）、抽獎（`Lottery`）、遊戲帳號註冊（`NCChannelCOD`）、表情與使用者活躍度彙整等。
+- **SQLite**：伺服器設定（`GuildConfig`）、連結修正規則（`LinkFixConfig`）、抽獎（`Lottery`）、遊戲帳號註冊（`NCChannelCOD`）、表情與使用者活躍度彙整、基金歷史賽季（`FundSeason.db`，每個伺服器一張表）等。
 
 收集的資料以 Discord ID 與各類計數／分數為主，**不儲存一般訊息內容**。詳見[隱私權政策](./PRIVACY_POLICY.md)。
 

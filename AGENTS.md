@@ -30,8 +30,10 @@ dotnet test DiscordSupportBot.Tests/DiscordSupportBot.Tests.csproj --configurati
 
 ## Persistence
 
-- `RedisConnection` always uses Redis database 2. Fund leaderboards are ZSET-only; do not add a Hash as a second fund-storage source.
-- SQLite files and runtime artifacts are under the runtime `Data` directory. Startup applies pending EF migrations with `Database.Migrate()`; existing databases must have a complete `__EFMigrationsHistory`, otherwise startup fails instead of rebuilding the schema.
+- `RedisConnection` always uses Redis database 2. Live fund leaderboards are ZSET-only; do not add a Hash as a second fund-storage source. Each monthly reset renames each ZSET to `SupportBot:Fund:Archive:{season}:{FundType}:{GuildId}`, writes it to `Data/FundSeason.db`, and deletes the archive key only after the SQLite commit. `FundSeason.db` is read-only history and never a source of live scores.
+- SQLite files and runtime artifacts are under the runtime `Data` directory. EF Core manages `DataBase.db`: startup applies pending migrations with `Database.Migrate()`, and existing databases must have a complete `__EFMigrationsHistory`, otherwise startup fails instead of rebuilding the schema. `UserActivity.db`, `EmoteActivity.db` and `FundSeason.db` are Dapper-managed (`CREATE TABLE IF NOT EXISTS`, one table per guild ID) and are not part of EF migrations.
+- `FundSeason.db` stores `(int)FundType` while Redis keys use the enum name: only append new `FundType` members, never rename or reorder them.
+- `SupportBot:Fund:LastResetSeason` records the last archived season. In Release, `Client.Ready` runs a missed reset in the background when it does not match the previous month.
 
 ## Graphify
 
