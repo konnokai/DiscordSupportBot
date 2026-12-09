@@ -15,9 +15,9 @@ namespace DiscordSupportBot.Interaction.Admin.HoneyPot
             await DeferAsync(true);
 
             var currentUser = Context.Guild.GetUser(Context.Client.CurrentUser.Id);
-            if (!currentUser.GuildPermissions.KickMembers)
+            if (!currentUser.GuildPermissions.BanMembers)
             {
-                await Context.Interaction.SendErrorAsync($"我在此伺服器無 `踢出成員` 權限，請給予權限後重新設定", true);
+                await Context.Interaction.SendErrorAsync($"我在此伺服器無 `停權成員` 權限，請給予權限後重新設定", true);
                 return;
             }
 
