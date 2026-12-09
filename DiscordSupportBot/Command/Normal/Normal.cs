@@ -26,7 +26,7 @@ namespace DiscordSupportBot.Command.Normal
             try
             {
                 await (await Context.Message.Author.CreateDMChannelAsync().ConfigureAwait(false))
-                     .SendConfirmAsync("<https://discordapp.com/api/oauth2/authorize?client_id=" + Program.Client.CurrentUser.Id + "&permissions=268774467&scope=bot%20applications.commands>").ConfigureAwait(false);
+                     .SendConfirmAsync("<https://discordapp.com/api/oauth2/authorize?client_id=" + Program.Client.CurrentUser.Id + "&permissions=281837113437271&scope=bot%20applications.commands>").ConfigureAwait(false);
             }
             catch (Exception) { await Context.Channel.SendErrorAsync("無法私訊，請確認已開啟伺服器內成員私訊許可").ConfigureAwait(false); }
         }
