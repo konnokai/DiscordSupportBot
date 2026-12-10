@@ -63,6 +63,104 @@ public class TranslatePermissionTests
     }
 
     [Fact]
+    public void TryResolveChannelState_ThreadWithoutOwnConfig_InheritsParent()
+    {
+        var parent = new TranslateService.ChannelState(1, DateTimeOffset.UtcNow);
+        var channels = new ConcurrentDictionary<ulong, TranslateService.ChannelState>
+        {
+            [10] = parent
+        };
+
+        Assert.True(TranslateService.TryResolveChannelState(channels, 20, 10, out var resolved));
+        Assert.Same(parent, resolved);
+    }
+
+    [Fact]
+    public void TryResolveChannelState_DisabledParentConfig_IsNotInherited()
+    {
+        var channels = new ConcurrentDictionary<ulong, TranslateService.ChannelState>
+        {
+            [10] = new(1, DateTimeOffset.UtcNow, true)
+        };
+
+        Assert.False(TranslateService.TryResolveChannelState(channels, 20, 10, out _));
+    }
+
+    [Fact]
+    public void TryResolveChannelState_NoDirectOrParentConfig_ReturnsFalse()
+    {
+        var channels = new ConcurrentDictionary<ulong, TranslateService.ChannelState>
+        {
+            [10] = new(1, DateTimeOffset.UtcNow)
+        };
+
+        Assert.False(TranslateService.TryResolveChannelState(channels, 20, 11, out _));
+        Assert.False(TranslateService.TryResolveChannelState(channels, 20, null, out _));
+    }
+
+    [Fact]
+    public void TryResolveChannelState_OwnConfigWinsOverParent()
+    {
+        var own = new TranslateService.ChannelState(1, DateTimeOffset.UtcNow);
+        var parent = new TranslateService.ChannelState(1, DateTimeOffset.UtcNow.AddMinutes(1));
+        var channels = new ConcurrentDictionary<ulong, TranslateService.ChannelState>
+        {
+            [10] = parent,
+            [20] = own
+        };
+
+        Assert.True(TranslateService.TryResolveChannelState(channels, 20, 10, out var resolved));
+        Assert.Same(own, resolved);
+    }
+
+    [Fact]
+    public void TryResolveChannelState_ThreadOptOut_WinsOverEnabledParent()
+    {
+        var channels = new ConcurrentDictionary<ulong, TranslateService.ChannelState>
+        {
+            [10] = new(1, DateTimeOffset.UtcNow),
+            [20] = new(1, DateTimeOffset.UtcNow, true)
+        };
+
+        Assert.False(TranslateService.TryResolveChannelState(channels, 20, 10, out _));
+    }
+
+    [Theory]
+    [InlineData(true, true, ToggleAction.WriteDisabledConfig)]
+    [InlineData(true, false, ToggleAction.RemoveConfig)]
+    [InlineData(false, true, ToggleAction.RemoveConfig)]
+    [InlineData(false, false, ToggleAction.WriteEnabledConfig)]
+    public void DecideToggleAction_ReturnsExpected(bool isEnabled, bool parentEnabled, ToggleAction expected)
+    {
+        Assert.Equal(expected, TranslateService.DecideToggleAction(isEnabled, parentEnabled));
+    }
+
+    [Fact]
+    public void HasOwnChannelConfig_ThreadInheritingParent_ReturnsFalse()
+    {
+        var channels = new ConcurrentDictionary<ulong, TranslateService.ChannelState>
+        {
+            [10] = new(1, DateTimeOffset.UtcNow)
+        };
+
+        Assert.True(TranslateService.HasOwnChannelConfig(channels, 10));
+        Assert.False(TranslateService.HasOwnChannelConfig(channels, 20));
+    }
+
+    [Fact]
+    public void TryRemoveChannel_InheritedThreadState_LeavesParent()
+    {
+        var parentState = new TranslateService.ChannelState(1, DateTimeOffset.UtcNow);
+        var channels = new ConcurrentDictionary<ulong, TranslateService.ChannelState>
+        {
+            [10] = parentState
+        };
+
+        Assert.False(TranslateService.TryRemoveChannel(channels, 20, parentState));
+        Assert.Same(parentState, channels[10]);
+    }
+
+    [Fact]
     public void TryRemoveChannel_NullExpected_RemovesWhateverIsThere()
     {
         var channels = new ConcurrentDictionary<ulong, TranslateService.ChannelState>

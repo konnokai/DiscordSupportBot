@@ -34,7 +34,7 @@ dotnet test DiscordSupportBot.Tests/DiscordSupportBot.Tests.csproj --configurati
 - SQLite files and runtime artifacts are under the runtime `Data` directory. EF Core manages `DataBase.db`: startup applies pending migrations with `Database.Migrate()`, and existing databases must have a complete `__EFMigrationsHistory`, otherwise startup fails instead of rebuilding the schema. `UserActivity.db`, `EmoteActivity.db` and `FundSeason.db` are Dapper-managed (`CREATE TABLE IF NOT EXISTS`, one table per guild ID) and are not part of EF migrations.
 - `FundSeason.db` stores `(int)FundType` while Redis keys use the enum name: only append new `FundType` members, never rename or reorder them.
 - `SupportBot:Fund:LastResetSeason` records the last archived season. In Release, `Client.Ready` runs a missed reset in the background when it does not match the previous month.
-- `TranslateChannelConfig`、`TranslateTerm` 在 `DataBase.db`（EF）；`SupportBot:Translate:Reply:{messageId}` 是刪除同步用的 24 小時對照，不是設定來源。刪除同步用 GETDEL，正式環境 Redis 是 8.4（需 6.2+）。
+- `TranslateChannelConfig`、`TranslateTerm` 在 `DataBase.db`（EF）；`SupportBot:Translate:Reply:{messageId}` 是刪除同步用的 24 小時對照，不是設定來源。刪除同步用 GETDEL，正式環境 Redis 是 8.4（需 6.2+）。`TranslateChannelConfig` 的 `IsDisabled=false` 是明確開啟的頻道／討論串，`IsDisabled=true` 只用在父頻道開啟時被個別關閉的討論串；討論串沒有自己的列時才跟隨父頻道（含私人討論串），父頻道關閉或刪除即失效。
 
 ## Graphify
 

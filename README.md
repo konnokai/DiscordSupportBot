@@ -14,7 +14,7 @@
 | 📊 統計 | 發言活躍度、表情使用排行、未使用表情排行與使用量 | `/message-activity`、`/emote-activity`、`/emote-unused`、`/emote-use-count` |
 | 🍔 隨機 | 食物轉盤 | `/food-wheel` |
 | 🔗 連結修正 | 自動將無法預覽的網址轉換為可嵌入版本 | `/link-fix set`、`/link-fix list`、`/link-fix apply-recommend-fix`、訊息選單「刪除機器人訊息」 |
-| 🌐 翻譯 | 指定頻道自動翻譯：中文翻英文，其他語言翻台灣繁中；可設定固定譯法；Bot 失去頻道權限時自動關閉該頻道翻譯 | `/translate toggle`、`/translate list`、`/translate term-add`、`/translate term-remove`、`/translate term-list` |
+| 🌐 翻譯 | 指定頻道自動翻譯：中文翻英文，其他語言翻台灣繁中；頻道開啟後，其下討論串（含私人討論串）自動跟隨，也可個別關閉討論串；可設定固定譯法；Bot 失去頻道權限時自動關閉該頻道翻譯 | `/translate toggle`、`/translate list`、`/translate term-add`、`/translate term-remove`、`/translate term-list` |
 | 🔊 語音 | 加入指定頻道後自動建立專屬語音頻道 | `/set-auto-voice-channel`、`/remove-auto-voice-channel` |
 | 🔴 直播狀態 | 成員於語音頻道直播時自動設定頻道狀態，停播自動清除 | `/toggle-streaming-status`、`/set-streaming-status-template` |
 | 🧵 討論串 | 按鈕觸發自動建立私密討論串 | `/auto-create-private-thread` |

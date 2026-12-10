@@ -24,7 +24,8 @@ namespace DiscordSupportBot.Interaction.Translate
                 return;
             }
 
-            var isEnabled = _service.GetChannels(Context.Guild.Id).Contains(Context.Channel.Id);
+            var parentChannelId = (Context.Channel as SocketThreadChannel)?.ParentChannel?.Id;
+            var isEnabled = _service.IsChannelEnabled(Context.Channel.Id, parentChannelId);
             if (!isEnabled)
             {
                 var permissions = Context.Guild.CurrentUser.GetPermissions(channel);
@@ -47,7 +48,7 @@ namespace DiscordSupportBot.Interaction.Translate
             bool enabled;
             try
             {
-                enabled = await _service.ToggleAsync(Context.Guild.Id, Context.Channel.Id);
+                enabled = await _service.ToggleAsync(Context.Guild.Id, Context.Channel.Id, parentChannelId);
             }
             catch (Exception ex)
             {

@@ -13,11 +13,18 @@ namespace DiscordSupportBot.Interaction.Translate.Service
         Unknown
     }
 
+    public enum ToggleAction
+    {
+        RemoveConfig,
+        WriteEnabledConfig,
+        WriteDisabledConfig
+    }
+
     public class TranslateService : IInteractionService
     {
         private sealed record Job(SocketUserMessage Message);
 
-        public sealed record ChannelState(ulong GuildId, DateTimeOffset EnabledAt);
+        public sealed record ChannelState(ulong GuildId, DateTimeOffset EnabledAt, bool IsDisabled = false);
 
         private readonly DiscordSocketClient _client;
         private readonly BotConfig _botConfig;
@@ -40,7 +47,10 @@ namespace DiscordSupportBot.Interaction.Translate.Service
             {
                 foreach (var config in db.TranslateChannelConfig.AsNoTracking())
                     // DB 可能在 Windows 與 Docker 間搬動，AddedAt 一律用 UTC 存讀才不會因時區不同錯亂 EnabledAt
-                    _channels.TryAdd(config.ChannelId, new ChannelState(config.GuildId, new DateTimeOffset(DateTime.SpecifyKind(config.AddedAt, DateTimeKind.Utc))));
+                    _channels.TryAdd(config.ChannelId, new ChannelState(
+                        config.GuildId,
+                        new DateTimeOffset(DateTime.SpecifyKind(config.AddedAt, DateTimeKind.Utc)),
+                        config.IsDisabled));
             }
 
             _client.MessageReceived += HandleMessageReceived;
@@ -65,53 +75,113 @@ namespace DiscordSupportBot.Interaction.Translate.Service
         public IReadOnlyCollection<ulong> GetChannels(ulong guildId)
         {
             return _channels
-                .Where((x) => x.Value.GuildId == guildId)
+                .Where((x) => x.Value.GuildId == guildId && !x.Value.IsDisabled)
                 .Select((x) => x.Key)
                 .ToList();
         }
 
-        public async Task<bool> ToggleAsync(ulong guildId, ulong channelId)
+        public bool IsChannelEnabled(ulong channelId, ulong? parentChannelId)
+            => TryResolveChannelState(_channels, channelId, parentChannelId, out _);
+
+        public async Task<bool> ToggleAsync(ulong guildId, ulong channelId, ulong? parentChannelId)
         {
+            var isEnabled = IsChannelEnabled(channelId, parentChannelId);
+            var parentEnabled = parentChannelId is ulong parentId
+                && _channels.TryGetValue(parentId, out var parentState)
+                && !parentState.IsDisabled;
+
             // 先寫 DB 成功才改記憶體，DB 失敗時記憶體狀態才不會與設定不一致
-            if (_channels.ContainsKey(channelId))
+            using var db = new SupportContext();
+            var config = db.TranslateChannelConfig.FirstOrDefault((x) => x.ChannelId == channelId);
+            var addedAt = config is null
+                ? DateTimeOffset.UtcNow
+                : new DateTimeOffset(DateTime.SpecifyKind(config.AddedAt, DateTimeKind.Utc));
+
+            switch (DecideToggleAction(isEnabled, parentEnabled))
             {
-                using (var db = new SupportContext())
-                {
-                    var config = db.TranslateChannelConfig.FirstOrDefault((x) => x.ChannelId == channelId);
+                case ToggleAction.RemoveConfig:
                     if (config is not null)
                     {
                         db.TranslateChannelConfig.Remove(config);
                         await db.SaveChangesAsync().ConfigureAwait(false);
                     }
-                }
 
-                _channels.TryRemove(channelId, out _);
-                return false;
-            }
+                    _channels.TryRemove(channelId, out _);
+                    return !isEnabled;
 
-            var enabledAt = DateTimeOffset.UtcNow;
-            try
-            {
-                using var db = new SupportContext();
-                db.TranslateChannelConfig.Add(new TranslateChannelConfig
-                {
-                    GuildId = guildId,
-                    ChannelId = channelId,
-                    AddedAt = enabledAt.UtcDateTime
-                });
-                await db.SaveChangesAsync().ConfigureAwait(false);
-            }
-            catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 })
-            {
-                // 唯一索引衝突代表設定已在資料庫中，EnabledAt 要對齊 DB 那一列的時間而不是重啟時間
-                using var db = new SupportContext();
-                var existing = db.TranslateChannelConfig.AsNoTracking().FirstOrDefault((x) => x.ChannelId == channelId);
-                if (existing is not null)
-                    enabledAt = new DateTimeOffset(DateTime.SpecifyKind(existing.AddedAt, DateTimeKind.Utc));
-            }
+                case ToggleAction.WriteDisabledConfig:
+                    if (config is null)
+                        db.TranslateChannelConfig.Add(new TranslateChannelConfig
+                        {
+                            GuildId = guildId,
+                            ChannelId = channelId,
+                            AddedAt = addedAt.UtcDateTime,
+                            IsDisabled = true
+                        });
+                    else
+                        config.IsDisabled = true;
 
-            _channels[channelId] = new ChannelState(guildId, enabledAt);
-            return true;
+                    await db.SaveChangesAsync().ConfigureAwait(false);
+                    _channels[channelId] = new ChannelState(guildId, addedAt, true);
+                    return false;
+
+                default:
+                    if (config is not null)
+                    {
+                        // 關閉期間的訊息不能算進翻譯前文，重新開啟要從現在重新起算
+                        addedAt = DateTimeOffset.UtcNow;
+                        config.IsDisabled = false;
+                        config.AddedAt = addedAt.UtcDateTime;
+                        await db.SaveChangesAsync().ConfigureAwait(false);
+                        _channels[channelId] = new ChannelState(guildId, addedAt);
+                        return true;
+                    }
+
+                    try
+                    {
+                        db.TranslateChannelConfig.Add(new TranslateChannelConfig
+                        {
+                            GuildId = guildId,
+                            ChannelId = channelId,
+                            AddedAt = addedAt.UtcDateTime
+                        });
+                        await db.SaveChangesAsync().ConfigureAwait(false);
+                    }
+                    catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 })
+                    {
+                        // 唯一索引衝突代表設定已在資料庫中，EnabledAt 要對齊 DB 那一列的時間而不是重啟時間
+                        db.ChangeTracker.Clear();
+                        var existing = db.TranslateChannelConfig.AsNoTracking().FirstOrDefault((x) => x.ChannelId == channelId);
+                        if (existing is not null)
+                        {
+                            if (existing.IsDisabled)
+                            {
+                                // 併發的另一邊剛寫入 opt-out，這裡是開啟，要改成啟用列並從現在重新起算
+                                addedAt = DateTimeOffset.UtcNow;
+                                db.TranslateChannelConfig.Attach(existing);
+                                existing.IsDisabled = false;
+                                existing.AddedAt = addedAt.UtcDateTime;
+                                await db.SaveChangesAsync().ConfigureAwait(false);
+                            }
+                            else
+                            {
+                                addedAt = new DateTimeOffset(DateTime.SpecifyKind(existing.AddedAt, DateTimeKind.Utc));
+                            }
+                        }
+                    }
+
+                    _channels[channelId] = new ChannelState(guildId, addedAt);
+                    return true;
+            }
+        }
+
+        public static ToggleAction DecideToggleAction(bool isEnabled, bool parentEnabled)
+        {
+            // 父頻道開著時「開啟」等於沒有自己的設定，「關閉」才要留下 opt-out 列
+            if (parentEnabled)
+                return isEnabled ? ToggleAction.WriteDisabledConfig : ToggleAction.RemoveConfig;
+
+            return isEnabled ? ToggleAction.RemoveConfig : ToggleAction.WriteEnabledConfig;
         }
 
         private Task HandleMessageReceived(SocketMessage message)
@@ -126,7 +196,7 @@ namespace DiscordSupportBot.Interaction.Translate.Service
             if (userMessage.Author is null || userMessage.Author.IsBot)
                 return Task.CompletedTask;
 
-            if (!_channels.ContainsKey(message.Channel.Id))
+            if (!TryGetChannelState(message.Channel, out _))
                 return Task.CompletedTask;
 
             var content = message.Content;
@@ -137,7 +207,7 @@ namespace DiscordSupportBot.Interaction.Translate.Service
             if (!_queue.Writer.TryWrite(new Job(userMessage)))
             {
                 _inflight.Complete(userMessage.Id);
-                Log.Warn($"翻譯佇列已滿，丟棄訊息：guild={GetGuildId(message.Channel.Id)} channel={message.Channel.Id} message={message.Id}");
+                Log.Warn($"翻譯佇列已滿，丟棄訊息：guild={GetGuildId(message.Channel)} channel={message.Channel.Id} message={message.Id}");
             }
 
             return Task.CompletedTask;
@@ -154,7 +224,7 @@ namespace DiscordSupportBot.Interaction.Translate.Service
                 }
                 catch (Exception ex)
                 {
-                    Log.Warn($"翻譯處理失敗：guild={GetGuildId(job.Message.Channel.Id)} channel={job.Message.Channel.Id} message={job.Message.Id} reason={ex.GetType().Name}");
+                    Log.Warn($"翻譯處理失敗：guild={GetGuildId(job.Message.Channel)} channel={job.Message.Channel.Id} message={job.Message.Id} reason={ex.GetType().Name}");
                 }
                 finally
                 {
@@ -174,9 +244,9 @@ namespace DiscordSupportBot.Interaction.Translate.Service
             // 編輯訊息會改快取中同一個物件，先存字串才能保證整段處理的是同一版內容
             var content = message.Content;
             var channelId = message.Channel.Id;
-            var logContext = $"guild={GetGuildId(channelId)} channel={channelId} message={message.Id}";
+            var logContext = $"guild={GetGuildId(message.Channel)} channel={channelId} message={message.Id}";
 
-            if (!_channels.TryGetValue(channelId, out var channelState))
+            if (!TryGetChannelState(message.Channel, out var channelState))
                 return null;
             logContext = $"guild={channelState.GuildId} channel={channelId} message={message.Id}";
 
@@ -192,7 +262,11 @@ namespace DiscordSupportBot.Interaction.Translate.Service
 
             if (permissionState == BotPermissionState.Missing)
             {
-                _ = RemoveChannelConfig(channelId, $"缺少權限={string.Join("、", missingPermissions)}", channelState);
+                // 討論串的設定是繼承來的，不能因為單一討論串缺權限就關掉父頻道
+                if (HasOwnChannelConfig(_channels, channelId))
+                    _ = RemoveChannelConfig(channelId, $"缺少權限={string.Join("、", missingPermissions)}", channelState);
+                else
+                    Log.Warn($"討論串缺少權限，跳過翻譯：{logContext} 缺少權限={string.Join("、", missingPermissions)}");
                 return null;
             }
 
@@ -287,7 +361,10 @@ namespace DiscordSupportBot.Interaction.Translate.Service
             {
                 if (ShouldRemoveOnHttpError(ex.DiscordCode, IsCurrentUserTimedOut(channelState.GuildId)))
                 {
-                    _ = RemoveChannelConfig(channelId, $"code={(int?)ex.DiscordCode}", channelState);
+                    if (HasOwnChannelConfig(_channels, channelId))
+                        _ = RemoveChannelConfig(channelId, $"code={(int?)ex.DiscordCode}", channelState);
+                    else
+                        Log.Warn($"討論串送出譯文遭拒（權限不足），跳過翻譯：{logContext} code={(int?)ex.DiscordCode}");
                     return null;
                 }
 
@@ -414,6 +491,27 @@ namespace DiscordSupportBot.Interaction.Translate.Service
                 : channels.TryRemove(new KeyValuePair<ulong, ChannelState>(channelId, expectedState));
         }
 
+        public static bool TryResolveChannelState(
+            ConcurrentDictionary<ulong, ChannelState> channels, ulong channelId, ulong? parentChannelId, out ChannelState state)
+        {
+            // 自己有設定時以自己為準，opt-out 的討論串不會再落回父頻道
+            if (channels.TryGetValue(channelId, out state!))
+                return !state.IsDisabled;
+
+            // 討論串沒有自己的設定時沿用父頻道，父頻道關閉翻譯討論串就一起停
+            if (parentChannelId is ulong parentId
+                && channels.TryGetValue(parentId, out state!)
+                && !state.IsDisabled)
+                return true;
+
+            state = null!;
+            return false;
+        }
+
+        public static bool HasOwnChannelConfig(
+            ConcurrentDictionary<ulong, ChannelState> channels, ulong channelId)
+            => channels.ContainsKey(channelId);
+
         private bool IsCurrentUserTimedOut(ulong guildId)
         {
             var timedOutUntil = _client.GetGuild(guildId)?.CurrentUser?.TimedOutUntil;
@@ -444,8 +542,15 @@ namespace DiscordSupportBot.Interaction.Translate.Service
                 permissions.SendMessagesInThreads);
         }
 
-        private ulong GetGuildId(ulong channelId)
-            => _channels.TryGetValue(channelId, out var state) ? state.GuildId : 0;
+        private ulong GetGuildId(ISocketMessageChannel channel)
+            => TryGetChannelState(channel, out var state) ? state.GuildId : 0;
+
+        private bool TryGetChannelState(ISocketMessageChannel channel, out ChannelState state)
+        {
+            // 討論串沒有自己的設定時跟隨父頻道，所以讀訊息與送譯文都要走同一個解析
+            var parentChannelId = channel is SocketThreadChannel thread ? thread.ParentChannel?.Id : null;
+            return TryResolveChannelState(_channels, channel.Id, parentChannelId, out state);
+        }
 
         private static string GetRedisKey(ulong messageId) => $"SupportBot:Translate:Reply:{messageId}";
 
@@ -498,7 +603,7 @@ namespace DiscordSupportBot.Interaction.Translate.Service
             if (guildChannel is null)
                 return null;
 
-            if (!_channels.Values.Any((x) => x.GuildId == guildChannel.Guild.Id))
+            if (!_channels.Values.Any((x) => x.GuildId == guildChannel.Guild.Id && !x.IsDisabled))
                 return null;
 
             return guildChannel as ISocketMessageChannel;
@@ -532,7 +637,8 @@ namespace DiscordSupportBot.Interaction.Translate.Service
 
         private Task RemoveChannelConfig(ulong channelId, string reason, ChannelState? expectedState = null)
         {
-            var guildId = expectedState?.GuildId ?? GetGuildId(channelId);
+            var guildId = expectedState?.GuildId
+                ?? (_channels.TryGetValue(channelId, out var state) ? state.GuildId : 0);
             if (!TryRemoveChannel(_channels, channelId, expectedState))
                 return Task.CompletedTask;
 

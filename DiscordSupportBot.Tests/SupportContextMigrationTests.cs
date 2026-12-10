@@ -1,4 +1,5 @@
 using DiscordSupportBot.DataBase;
+using DiscordSupportBot.DataBase.Table;
 using DiscordSupportBot.Interaction.Translate.Service;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -21,7 +22,32 @@ public class SupportContextMigrationTests
         Assert.Empty(db.TranslateChannelConfig);
         Assert.Empty(db.TranslateTerm);
         Assert.Contains(db.Database.GetAppliedMigrations(), (x) => x.EndsWith("_AddTranslate", StringComparison.Ordinal));
+        Assert.Contains(db.Database.GetAppliedMigrations(), (x) => x.EndsWith("_AddTranslateThreadOptOut", StringComparison.Ordinal));
         Assert.Contains("20261112112245_AddButtonRole", db.Database.GetAppliedMigrations());
+    }
+
+    [Fact]
+    public void TranslateChannelConfig_IsDisabled_RoundTrips()
+    {
+        ResetDatabase();
+
+        using (var db = new SupportContext())
+            db.Database.Migrate();
+
+        using (var db = new SupportContext())
+        {
+            db.TranslateChannelConfig.Add(new TranslateChannelConfig
+            {
+                GuildId = 1,
+                ChannelId = 2,
+                AddedAt = DateTime.UtcNow,
+                IsDisabled = true
+            });
+            db.SaveChanges();
+        }
+
+        using (var db = new SupportContext())
+            Assert.True(db.TranslateChannelConfig.Single().IsDisabled);
     }
 
     [Fact]
