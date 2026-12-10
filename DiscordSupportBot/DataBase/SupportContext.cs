@@ -12,6 +12,8 @@ namespace DiscordSupportBot.DataBase
         public DbSet<AutoCreatePrivateThreadConfig> AutoCreatePrivateThreadConfig { get; set; }
         public DbSet<AutoCreatePrivateThreadBinding> AutoCreatePrivateThreadBinding { get; set; }
         public DbSet<ButtonRole> ButtonRole { get; set; }
+        public DbSet<TranslateChannelConfig> TranslateChannelConfig { get; set; }
+        public DbSet<TranslateTerm> TranslateTerm { get; set; }
 
         protected override void OnConfiguring(DbContextOptionsBuilder options)
             => options.UseSqlite($"Data Source={Program.GetDataFilePath("DataBase.db")}");
@@ -30,6 +32,16 @@ namespace DiscordSupportBot.DataBase
 
             modelBuilder.Entity<ButtonRole>()
                 .HasIndex(x => new { x.MessageId, x.EmojiName })
+                .IsUnique();
+
+            modelBuilder.Entity<TranslateChannelConfig>()
+                .HasIndex(x => x.ChannelId)
+                .IsUnique();
+
+            var translateTerm = modelBuilder.Entity<TranslateTerm>();
+            translateTerm.Property(x => x.Source).IsRequired().HasMaxLength(50);
+            translateTerm.Property(x => x.Target).IsRequired().HasMaxLength(50);
+            translateTerm.HasIndex(x => new { x.GuildId, x.Source })
                 .IsUnique();
         }
 

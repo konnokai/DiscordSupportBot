@@ -7,7 +7,7 @@
 # 隱私權政策（繁體中文）
 
 **適用對象：** 輔助小幫手（Discord Support Bot，以下簡稱「本 Bot」）
-**最後更新日期：** 2026 年 12 月 1 日
+**最後更新日期：** 2026 年 12 月 10 日
 
 本隱私權政策說明本 Bot 在您使用其功能時，會收集哪些資料、如何使用與儲存，以及您可如何要求刪除。使用本 Bot 即表示您同意本政策之內容。
 
@@ -29,10 +29,12 @@
 | 抽獎資料 | 抽獎系統 | 抽獎參與者與得獎者的使用者 ID 清單、由管理員自行輸入之獎項說明文字 |
 | 伺服器設定 | 各管理功能 | 自動語音頻道、成員數頻道、Nitro 數頻道、蜜罐頻道、連結修正網域對應、通知頻道等設定 |
 | 使用者註冊資料 | `/id register`（特定伺服器專屬） | 使用者**主動提供**之遊戲帳號 ID 與遊玩平台 |
+| 頻道自動翻譯 | 自動翻譯功能 | 開啟自動翻譯的頻道 ID；Redis 保存原訊息 ID 與翻譯訊息 ID 的對應 24 小時；管理員設定的固定譯法（原文與譯文） |
 
 ### 1.3 我們**不會**收集或長期儲存的資料
 - 一般訊息之文字內容、附件、圖片。
 - 訊息內容僅在處理當下被**即時讀取**（用於解析指令、計算表情使用次數、偵測並修正連結），處理完畢後即不予保留。
+- 開啟自動翻譯的頻道，訊息文字會即時送到 Command Code（https://commandcode.ai）與其上游模型供應商做語言判斷與翻譯，http/https 網址、mention、程式碼會先換成佔位符不送出，Bot 不保存訊息內容。翻譯時也會一併送出同頻道最多 5 則前文與被回覆的訊息，只限開啟翻譯之後的訊息，http/https 網址、mention、程式碼同樣先遮蔽，不送使用者名稱或 ID。訊息命中的固定譯法會一併送出。
 - 私人對話內容、密碼、付款資訊等敏感個人資料。
 
 ## 2. 我們如何使用這些資料
@@ -49,7 +51,7 @@
 
 為提供上述功能，本 Bot 申請並使用下列 Discord 特權 Intent：
 
-- **Message Content（訊息內容）**：用於前綴指令解析、連結修正功能讀取訊息中的網址，以及統計訊息中自訂表情的使用次數。訊息內容僅即時處理，不予儲存。
+- **Message Content（訊息內容）**：用於前綴指令解析、連結修正功能讀取訊息中的網址、統計訊息中自訂表情的使用次數，以及將開啟自動翻譯頻道的訊息送往第三方進行語言判斷與翻譯。訊息內容僅即時處理，不予儲存。
 - **Server Members（伺服器成員）**：用於抽獎隨機抽選成員、顯示伺服器成員數、蜜罐功能踢出成員，以及監聽成員身分組變更以進行自動身分組管理。
 - **Presence（在線狀態）**：用於偵測成員是否正在語音頻道內直播，以自動設定或清除該語音頻道的狀態文字。本 Bot 僅讀取直播／活動狀態用於即時判斷，不予儲存。
 
@@ -65,6 +67,7 @@
 
 - 為遵循法律義務、法院命令或主管機關之合法要求。
 - 為保護本 Bot、其使用者或公眾之權利、財產或安全之必要。
+- 頻道自動翻譯啟用時，訊息文字（已遮罩 http/https 網址、mention 與程式碼）會分享予 Command Code（https://commandcode.ai）及其上游模型供應商進行語言判斷與翻譯，翻譯時也會一併送出同頻道最多 5 則前文與被回覆的訊息，只限開啟翻譯之後的訊息，http/https 網址、mention、程式碼同樣先遮蔽，不送使用者名稱或 ID，訊息命中的固定譯法會一併送出；語言判斷模型（Jev）沒有零資料保留（ZDR）。
 
 ## 6. 您的權利
 
@@ -106,7 +109,7 @@
 # Privacy Policy (English)
 
 **Applies to:** Discord Support Bot (the "Bot")
-**Last updated:** December 1, 2026
+**Last updated:** December 10, 2026
 
 This Privacy Policy explains what data the Bot collects when you use its features, how that data is used and stored, and how you can request its deletion. By using the Bot, you agree to this Policy.
 
@@ -128,10 +131,12 @@ The Bot collects only the data **necessary** to provide its features, namely:
 | Giveaway data | Giveaway system | Participant and winner user-ID lists and prize description text entered by administrators |
 | Server settings | Administrative features | Auto voice channel, member-count channel, Nitro-count channel, honeypot channel, link-fix domain mappings, notification channels, etc. |
 | User-registered data | `/id register` (server-specific) | Game account ID and platform that users **voluntarily** provide |
+| Channel auto-translation | Auto-translation feature | IDs of channels with auto-translation enabled; Redis stores the mapping between the original message ID and the translation message ID for 24 hours; administrator-configured fixed translations (source and target terms) |
 
 ### 1.3 Data We Do **Not** Collect or Store Long-Term
 - The text content, attachments, or images of regular messages.
 - Message content is only **read in real time** during processing (to parse commands, count emote usage, and detect/fix links) and is not retained afterwards.
+- In channels with auto-translation enabled, message text is sent in real time to Command Code (https://commandcode.ai) and its upstream model providers for language detection and translation; http/https URLs, mentions, and code are replaced with placeholders and are not sent, and the Bot does not store message content. Up to five preceding messages from the same channel and the replied-to message are also sent for translation, limited to messages after auto-translation was enabled; http/https URLs, mentions, and code are likewise masked, and no user names or IDs are sent. Matched fixed translations are also sent.
 - Private conversation content, passwords, payment information, or other sensitive personal data.
 
 ## 2. How We Use Data
@@ -148,7 +153,7 @@ The Bot does **not** sell, rent, or share your data with any third party for mar
 
 To provide the features above, the Bot requests and uses the following Discord privileged intents:
 
-- **Message Content** — used for prefix-command parsing, for the link-fix feature to read URLs within messages, and to count custom-emote usage in messages. Message content is processed in real time and is not stored.
+- **Message Content** — used for prefix-command parsing, for the link-fix feature to read URLs within messages, to count custom-emote usage in messages, and to send messages in channels with auto-translation enabled to a third party for language detection and translation. Message content is processed in real time and is not stored.
 - **Server Members** — used to randomly select members for giveaways, display server member counts, kick members for the honeypot feature, and listen for member role changes to perform automatic role management.
 - **Presence** — used to detect whether a member is streaming within a voice channel, in order to automatically set or clear that voice channel's status text. The Bot only reads streaming/activity state for real-time decisions and does not store it.
 
@@ -164,6 +169,7 @@ The Bot will not disclose your data externally except:
 
 - To comply with a legal obligation, court order, or lawful request from a competent authority.
 - Where necessary to protect the rights, property, or safety of the Bot, its users, or the public.
+- When channel auto-translation is enabled, message text (with http/https URLs, mentions, and code masked) is shared with Command Code (https://commandcode.ai) and its upstream model providers for language detection and translation, and up to five preceding messages from the same channel and the replied-to message are also sent for translation, limited to messages after auto-translation was enabled; http/https URLs, mentions, and code are likewise masked, and no user names or IDs are sent, and matched fixed translations are also sent; the language-detection model (Jev) has no zero data retention (ZDR).
 
 ## 6. Your Rights
 
