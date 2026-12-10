@@ -18,7 +18,7 @@
 | 🔊 語音 | 加入指定頻道後自動建立專屬語音頻道 | `/set-auto-voice-channel`、`/remove-auto-voice-channel` |
 | 🔴 直播狀態 | 成員於語音頻道直播時自動設定頻道狀態，停播自動清除 | `/toggle-streaming-status`、`/set-streaming-status-template` |
 | 🧵 討論串 | 按鈕觸發自動建立私密討論串 | `/auto-create-private-thread` |
-| 🛡️ 管理 | 蜜罐反洗版、自動身分組、Bot 代發／編輯訊息 | `/set-honeypot`、`/remove-honeypot`、`/auto-grant-role`、`/send-message-to-this-channel`、`/edit-message` |
+| 🛡️ 管理 | 蜜罐反洗版、自動身分組、一次發送身分組給全體成員、Bot 代發／編輯訊息 | `/set-honeypot`、`/remove-honeypot`、`/auto-grant-role`、`/grant-role-all`、`/send-message-to-this-channel`、`/edit-message` |
 | 🎮 專屬 | 遊戲帳號 Id 註冊／查詢（特定伺服器） | `/id register`、`/id search`、`/id set-platform` |
 | 🧰 工具 | 延遲檢測、狀態、邀請連結、說明系統 | `/utility ping`、`/utility status`、`/utility invite`、`/help ...` |
 
