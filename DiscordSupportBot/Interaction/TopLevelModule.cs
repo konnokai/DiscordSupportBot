@@ -4,7 +4,7 @@ namespace DiscordSupportBot.Interaction
 {
     public abstract class TopLevelModule : InteractionModuleBase<SocketInteractionContext>
     {
-        public async Task<bool> PromptUserConfirmAsync(string context)
+        public async Task<bool> PromptUserConfirmAsync(string context, int timeoutSeconds = 15)
         {
             string guid = Guid.NewGuid().ToString().Replace("-", "");
 
@@ -20,7 +20,7 @@ namespace DiscordSupportBot.Interaction
 
             try
             {
-                var input = await GetUserClickAsync(Context.User.Id, Context.Channel.Id, guid).ConfigureAwait(false);
+                var input = await GetUserClickAsync(Context.User.Id, Context.Channel.Id, guid, timeoutSeconds).ConfigureAwait(false);
                 return input;
             }
             finally
@@ -28,7 +28,7 @@ namespace DiscordSupportBot.Interaction
             }
         }
 
-        public async Task<bool> GetUserClickAsync(ulong userId, ulong channelId, string guid)
+        public async Task<bool> GetUserClickAsync(ulong userId, ulong channelId, string guid, int timeoutSeconds = 15)
         {
             var userInputTask = new TaskCompletionSource<bool>();
 
@@ -36,7 +36,7 @@ namespace DiscordSupportBot.Interaction
             {
                 Context.Client.ButtonExecuted += ButtonExecuted;
 
-                if ((await Task.WhenAny(userInputTask.Task, Task.Delay(5000)).ConfigureAwait(false)) != userInputTask.Task)
+                if ((await Task.WhenAny(userInputTask.Task, Task.Delay(TimeSpan.FromSeconds(timeoutSeconds))).ConfigureAwait(false)) != userInputTask.Task)
                 {
                     return false;
                 }

@@ -1,3 +1,4 @@
+using Discord;
 using Discord.Interactions;
 using Discord.WebSocket;
 using DiscordSupportBot.Interaction;
@@ -46,6 +47,27 @@ public class CommandSignatureTests
 
         // 訊息指令也要進簽章，Release 才會在新增或改名時重新註冊
         Assert.Contains("context|Message|刪除機器人訊息", signature);
+    }
+
+    [Fact]
+    public async Task GrantRoleAll_RequiresAdministrator()
+    {
+        using var client = new DiscordSocketClient();
+        var services = new ServiceCollection()
+            .AddSingleton(client)
+            .BuildServiceProvider();
+
+        var interactions = new InteractionService(client);
+        await interactions.AddModuleAsync(typeof(DiscordSupportBot.Interaction.Admin.AutoGrantRole), services);
+
+        var command = Assert.Single(interactions.SlashCommands, (x) => x.Name == "grant-role-all");
+        var option = Assert.Single(command.Parameters, (x) => x.Name == "用戶組");
+
+        // DefaultMemberPermissions 只是預設值，伺服器可在整合設定改掉，實際擋人的是 precondition
+        Assert.Equal(GuildPermission.Administrator, command.DefaultMemberPermissions);
+        Assert.Contains(command.Preconditions, (x) => x is RequireUserPermissionAttribute { GuildPermission: GuildPermission.Administrator });
+        Assert.Contains(command.Preconditions, (x) => x is RequireBotPermissionAttribute { GuildPermission: GuildPermission.ManageRoles });
+        Assert.True(option.IsRequired);
     }
 
     [Fact]
