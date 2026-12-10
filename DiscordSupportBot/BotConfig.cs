@@ -19,6 +19,9 @@ public class BotConfig
     [NotRequirement]
     public string? UptimeKumaPushUrl { get; set; } = default;
 
+    [NotRequirement]
+    public string CommandCodeApiKey { get; set; } = default;
+
     public bool IsEnablePresenceIntent { get; set; } = false;
 
     public void InitBotConfig()
@@ -94,6 +97,7 @@ public class BotConfig
                 TestSlashCommandGuildId = config.TestSlashCommandGuildId;
                 RedisOption = config.RedisOption;
                 UptimeKumaPushUrl = config.UptimeKumaPushUrl;
+                CommandCodeApiKey = config.CommandCodeApiKey;
                 IsEnablePresenceIntent = config.IsEnablePresenceIntent;
             }
             catch (Exception ex)

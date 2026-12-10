@@ -14,12 +14,15 @@
 | 📊 統計 | 發言活躍度、表情使用排行、未使用表情排行與使用量 | `/message-activity`、`/emote-activity`、`/emote-unused`、`/emote-use-count` |
 | 🍔 隨機 | 食物轉盤 | `/food-wheel` |
 | 🔗 連結修正 | 自動將無法預覽的網址轉換為可嵌入版本 | `/link-fix set`、`/link-fix list`、`/link-fix apply-recommend-fix`、訊息選單「刪除機器人訊息」 |
+| 🌐 翻譯 | 指定頻道自動翻譯：中文翻英文，其他語言翻台灣繁中；可設定固定譯法；Bot 失去頻道權限時自動關閉該頻道翻譯 | `/translate toggle`、`/translate list`、`/translate term-add`、`/translate term-remove`、`/translate term-list` |
 | 🔊 語音 | 加入指定頻道後自動建立專屬語音頻道 | `/set-auto-voice-channel`、`/remove-auto-voice-channel` |
 | 🔴 直播狀態 | 成員於語音頻道直播時自動設定頻道狀態，停播自動清除 | `/toggle-streaming-status`、`/set-streaming-status-template` |
 | 🧵 討論串 | 按鈕觸發自動建立私密討論串 | `/auto-create-private-thread` |
 | 🛡️ 管理 | 蜜罐反洗版、自動身分組、Bot 代發／編輯訊息 | `/set-honeypot`、`/remove-honeypot`、`/auto-grant-role`、`/send-message-to-this-channel`、`/edit-message` |
 | 🎮 專屬 | 遊戲帳號 Id 註冊／查詢（特定伺服器） | `/id register`、`/id search`、`/id set-platform` |
 | 🧰 工具 | 延遲檢測、狀態、邀請連結、說明系統 | `/utility ping`、`/utility status`、`/utility invite`、`/help ...` |
+
+繁中譯文規則改寫自 [speak-human-tw](https://github.com/Raymondhou0917/speak-human-tw)（MIT）。
 
 此外亦包含背景自動作業：自動更新 Bot 狀態、成員數／Nitro 數顯示頻道、定期儲存統計資料、每月重置基金排行榜並保存賽季紀錄等。
 
@@ -67,6 +70,7 @@
 | `RedisOption` | ✅ | Redis 連線字串（預設 `127.0.0.1:6379,syncTimeout=3000`） |
 | `TestSlashCommandGuildId` | | 測試用伺服器 ID，設定後斜線指令僅註冊至該伺服器以便即時測試 |
 | `UptimeKumaPushUrl` | | [Uptime Kuma](https://github.com/louislam/uptime-kuma) 推送監控網址 |
+| `CommandCodeApiKey` | | Command Code API key，用於頻道自動翻譯；留空即停用 |
 
 ## 🚀 執行
 
@@ -125,10 +129,10 @@ docker run -d --name discord-support-bot \
 
 ## 🗄️ 資料儲存
 
-- **Redis**：發言／表情即時計數、基金排行榜（SortedSet）、通知頻道集合等。
-- **SQLite**：伺服器設定（`GuildConfig`）、連結修正規則（`LinkFixConfig`）、抽獎（`Lottery`）、遊戲帳號註冊（`NCChannelCOD`）、表情與使用者活躍度彙整、基金歷史賽季（`FundSeason.db`，每個伺服器一張表）等。
+- **Redis**：發言／表情即時計數、基金排行榜（SortedSet）、通知頻道集合、頻道自動翻譯的原訊息與翻譯訊息 ID 對照（24 小時）等。
+- **SQLite**：伺服器設定（`GuildConfig`）、連結修正規則（`LinkFixConfig`）、頻道自動翻譯設定（`TranslateChannelConfig`、`TranslateTerm`）、抽獎（`Lottery`）、遊戲帳號註冊（`NCChannelCOD`）、表情與使用者活躍度彙整、基金歷史賽季（`FundSeason.db`，每個伺服器一張表）等。
 
-收集的資料以 Discord ID 與各類計數／分數為主，**不儲存一般訊息內容**。詳見[隱私權政策](./PRIVACY_POLICY.md)。
+收集的資料以 Discord ID 與各類計數／分數為主，**不儲存一般訊息內容**。但開啟自動翻譯的頻道，訊息內容會即時送到第三方模型供應商進行翻譯。詳見[隱私權政策](./PRIVACY_POLICY.md)。
 
 ## 📄 法律文件
 

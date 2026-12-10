@@ -373,6 +373,7 @@ namespace DiscordSupportBot
             iService.GetRequiredService<Interaction.Fund.Service.FundService>().Initialize();
             // ButtonRoleService 在建構時註冊按鈕事件，必須在啟動時建立，否則重啟後舊訊息的按鈕沒有反應
             iService.GetRequiredService<Interaction.Admin.Service.ButtonRoleService>();
+            iService.GetRequiredService<Interaction.Translate.Service.TranslateService>();
             await iService.GetRequiredService<Interaction.Utility.UtilityService>().InitializeAsync();
             await iService.GetService<InteractionHandler>().InitializeAsync();
             #endregion
