@@ -34,13 +34,21 @@ public class LinkFixServiceTests
         Assert.Equal(expected, LinkFixService.IsLinkFixContent(content));
     }
 
-    [Fact]
-    public void RemoveButton_IsSecondaryTrashButton()
+    [Theory]
+    [InlineData(1, 1, true)]
+    [InlineData(2, 1, false)]
+    public void CanRemoveLinkFix_OnlyOriginalAuthor(ulong userId, ulong originalAuthorId, bool expected)
     {
-        var component = LinkFixService.BuildRemoveButtonComponents();
+        Assert.Equal(expected, LinkFixService.CanRemoveLinkFix(userId, originalAuthorId));
+    }
+
+    [Fact]
+    public void RemoveButton_IsSecondaryTrashButtonWithOwnerId()
+    {
+        var component = LinkFixService.BuildRemoveButtonComponents(123);
         var button = Assert.Single(component.Components.OfType<ActionRowComponent>().SelectMany((x) => x.Components).OfType<ButtonComponent>());
 
-        Assert.Equal(LinkFixService.RemoveButtonCustomId, button.CustomId);
+        Assert.Equal("link-fix-remove:123", button.CustomId);
         Assert.True(string.IsNullOrEmpty(button.Label));
         Assert.Equal("🗑️", button.Emote?.Name);
         Assert.Equal(ButtonStyle.Secondary, button.Style);
@@ -55,9 +63,17 @@ public class LinkFixServiceTests
         using var interactions = new Discord.Interactions.InteractionService(client);
         await interactions.AddModuleAsync<LinkFixMessageCommand>(null);
 
-        var result = interactions.SearchComponentCommand(ActivityLeaderboardTests.FakeComponentInteraction.Create(LinkFixService.RemoveButtonCustomId));
+        var component = LinkFixService.BuildRemoveButtonComponents(123);
+        var customId = Assert.Single(component.Components.OfType<ActionRowComponent>().SelectMany((x) => x.Components).OfType<ButtonComponent>()).CustomId;
+
+        var result = interactions.SearchComponentCommand(ActivityLeaderboardTests.FakeComponentInteraction.Create(customId));
 
         Assert.True(result.IsSuccess, result.ErrorReason);
         Assert.Equal("RemoveLinkFixByButtonAsync", result.Command.MethodName);
+        Assert.Equal(["123"], result.RegexCaptureGroups);
+
+        // 舊按鈕的 custom id 沒帶 userid，不可以觸發刪除
+        var oldResult = interactions.SearchComponentCommand(ActivityLeaderboardTests.FakeComponentInteraction.Create("link-fix-remove"));
+        Assert.False(oldResult.IsSuccess);
     }
 }

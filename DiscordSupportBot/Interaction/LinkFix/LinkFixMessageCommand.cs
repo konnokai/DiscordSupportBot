@@ -23,8 +23,34 @@ namespace DiscordSupportBot.Interaction.LinkFix
                 return;
             }
 
-            // 編輯可能超過互動回應的 3 秒期限，先延後回應
+            // 抓原訊息可能打 REST、編輯也可能超過互動回應的 3 秒期限，先延後回應
             await DeferAsync(true);
+
+            // 只有貼原連結的人能移除，右鍵選單也不能刪別人的預覽
+            IMessage referencedMessage = null;
+            try
+            {
+                if (message.Reference?.MessageId.IsSpecified == true)
+                    referencedMessage = await Context.Channel.GetMessageAsync(message.Reference.MessageId.Value);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "LinkFixMessageCommand.GetReferencedMessage");
+                await Context.Interaction.SendErrorAsync("移除失敗，請稍後再試", true);
+                return;
+            }
+
+            if (referencedMessage == null)
+            {
+                await Context.Interaction.SendErrorAsync("找不到原訊息，無法移除", true);
+                return;
+            }
+
+            if (!LinkFixService.CanRemoveLinkFix(Context.User.Id, referencedMessage.Author.Id))
+            {
+                await Context.Interaction.SendErrorAsync("只有原訊息發送者可以移除連結預覽", true);
+                return;
+            }
 
             try
             {
@@ -49,9 +75,15 @@ namespace DiscordSupportBot.Interaction.LinkFix
             }
         }
 
-        [ComponentInteraction(LinkFixService.RemoveButtonCustomId)]
-        public async Task RemoveLinkFixByButtonAsync()
+        [ComponentInteraction($"{LinkFixService.RemoveButtonCustomIdPrefix}:*")]
+        public async Task RemoveLinkFixByButtonAsync(ulong ownerId)
         {
+            if (!LinkFixService.CanRemoveLinkFix(Context.User.Id, ownerId))
+            {
+                await Context.Interaction.SendErrorAsync("只有原訊息發送者可以移除連結預覽");
+                return;
+            }
+
             var component = (IComponentInteraction)Context.Interaction;
             var message = component.Message;
 
