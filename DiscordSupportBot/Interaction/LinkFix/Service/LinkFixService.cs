@@ -66,7 +66,7 @@ namespace DiscordSupportBot.Interaction.LinkFix.Service
                     // 暴雷標記可能包住整段文字，不能只看單一詞，所以用網址在全文中的位置判斷
                     var hasSpoiler = IsInSpoiler(content, wordMatch.Index + match.Index);
                     var newUrl = match.Groups["prefix"].Value + newDomain + match.Groups["suffix"].Value.Replace("||", "");
-                    await userMessage.ReplyAsync(hasSpoiler ? "||" + newUrl + "||" : newUrl, allowedMentions: AllowedMentions.None);
+                    await userMessage.ReplyAsync(hasSpoiler ? "||" + newUrl + "||" : newUrl, components: BuildRemoveButtonComponents(), allowedMentions: AllowedMentions.None);
                     replied = true;
 
                     Log.Info($"[{textChannel.Guild}/{textChannel}/{userMessage.Author.Username}] (LinkFix): [{word}] => [{newUrl}]");
@@ -107,6 +107,18 @@ namespace DiscordSupportBot.Interaction.LinkFix.Service
         /// </summary>
         public static bool IsLinkFixContent(string? content)
             => content is not null && LinkFixContentRegex().IsMatch(content);
+
+        // 發送端和點擊處理共用同一個 custom id，兩邊對不上按鈕就點不動
+        public const string RemoveButtonCustomId = "link-fix-remove";
+
+        // 用 emote 不用 label，圖示才會用按鈕的正常大小顯示；顏色用 Secondary 避免每則回覆都搶畫面
+        public static MessageComponent BuildRemoveButtonComponents()
+            => new ComponentBuilder()
+                .WithButton(new ButtonBuilder()
+                    .WithCustomId(RemoveButtonCustomId)
+                    .WithStyle(ButtonStyle.Secondary)
+                    .WithEmote(new Emoji("🗑️")))
+                .Build();
 
         [GeneratedRegex(@"^(?:\|\|)?https?://\S+$")]
         private static partial Regex LinkFixContentRegex();

@@ -28,11 +28,12 @@ namespace DiscordSupportBot.Interaction.LinkFix
 
             try
             {
-                // 不真的刪除，改寫內容並壓掉預覽，讓原本的 embed 消失
+                // 不真的刪除，改寫內容並壓掉預覽，讓原本的 embed 消失；順手清掉垃圾桶按鈕，免得變成死按鈕
                 await userMessage.ModifyAsync((act) =>
                 {
                     act.Content = "已移除原訊息";
                     act.Flags = MessageFlags.SuppressEmbeds;
+                    act.Components = new ComponentBuilder().Build();
                 });
                 Log.Info($"[{Context.Guild}/{Context.Channel}] {Context.User.Username} 移除連結修正訊息 {message.Id} 的預覽");
                 await Context.Interaction.SendConfirmAsync("已移除連結預覽", true, true);
@@ -45,6 +46,43 @@ namespace DiscordSupportBot.Interaction.LinkFix
             {
                 Log.Error(ex, "LinkFixMessageCommand.RemoveLinkFixMessageAsync");
                 await Context.Interaction.SendErrorAsync("移除失敗，請稍後再試", true);
+            }
+        }
+
+        [ComponentInteraction(LinkFixService.RemoveButtonCustomId)]
+        public async Task RemoveLinkFixByButtonAsync()
+        {
+            var component = (IComponentInteraction)Context.Interaction;
+            var message = component.Message;
+
+            // 跟右鍵指令同一組檢查，只認 Bot 連結修正的回覆
+            if (message.Author.Id != Context.Client.CurrentUser.Id || message.Type != MessageType.Reply || !LinkFixService.IsLinkFixContent(message.Content))
+            {
+                await Context.Interaction.SendErrorAsync("只能移除連結修正的訊息");
+                return;
+            }
+
+            try
+            {
+                // UpdateAsync 一次改掉內容並壓預覽，按鈕本身也一併清掉，不用先 Defer 再追送訊息
+                await component.UpdateAsync((act) =>
+                {
+                    act.Content = "已移除原訊息";
+                    act.Flags = MessageFlags.SuppressEmbeds;
+                    act.Components = new ComponentBuilder().Build();
+                });
+                Log.Info($"[{Context.Guild}/{Context.Channel}] {Context.User.Username} 移除連結修正訊息 {message.Id} 的預覽");
+            }
+            catch (HttpException ex) when (ex.DiscordCode == DiscordErrorCode.UnknownMessage)
+            {
+                // 訊息已經不見了，什麼都不用做
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "LinkFixMessageCommand.RemoveLinkFixByButtonAsync");
+                // UpdateAsync 失敗時互動通常還沒回應，送錯誤讓點的人知道；互動已過期就吞掉
+                try { await Context.Interaction.SendErrorAsync("移除失敗，請稍後再試"); }
+                catch { }
             }
         }
     }
